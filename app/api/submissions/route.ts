@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getDatabase } from "@/lib/mongodb"
 import { FormSubmission, SubmissionResponse } from "@/lib/types"
+import { requireAdmin, isResponse } from "@/lib/auth/guard"
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdmin(request)
+  if (isResponse(admin)) return admin
+
   try {
     const { searchParams } = new URL(request.url)
     const site = searchParams.get("site")

@@ -9,6 +9,8 @@ const nextConfig = {
   allowedDevOrigins: [        // ← add this
     "localhost:8080",
     "127.0.0.1:8080",
+    "192.168.1.234",
+    "192.168.1.234:3000"
   ],
 }
 

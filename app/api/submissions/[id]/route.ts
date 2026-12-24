@@ -2,13 +2,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDatabase } from "@/lib/mongodb"
 import { FormSubmission, SubmissionStatus } from "@/lib/types"
+import { requireAdmin, isResponse } from "@/lib/auth/guard"
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const admin = await requireAdmin(request)
+  if (isResponse(admin)) return admin
+
   try {
     const { id } = await params
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid id" }, { status: 400 })
+    }
     const body = await request.json()
     const { status } = body as { status: SubmissionStatus }
 
@@ -53,8 +60,14 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const admin = await requireAdmin(request)
+  if (isResponse(admin)) return admin
+
   try {
     const { id } = await params
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid id" }, { status: 400 })
+    }
 
     const db = await getDatabase()
     const collection = db.collection<FormSubmission>("submissions")

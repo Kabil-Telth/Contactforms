@@ -2,90 +2,99 @@ import { NextRequest, NextResponse } from "next/server"
 import { getDatabase } from "@/lib/mongodb"
 import { FormSubmission } from "@/lib/types"
 import { checkRateLimit } from "@/lib/checkRateLimit"
+import { validateSubmission } from "@/lib/validation"
+import { ALLOWED_ORIGINS } from "@/lib/origins"
 
 
-// Allowed sites - add all your domains here
-const ALLOWED_ORIGINS = [
-  "https://nahm-som.org",       
-  "https://www.nahm-som.org",       
-  "https://medpassedu.org",     
-  "https://www.medpassedu.org",     
-  "https://telth.care",         
-  "https://www.telth.care",         
-  "https://telth.org",         
-  "https://www.telth.org",         
-  "https://telth.ai",         
-  "https://www.telth.ai",    
-  "https://mytelth.com",    
-  "https://www.mytelth.com",    
-  "https://www.harleyhealthsystem.com",    
-  "https://harleyhealthsystem.com",    
-  "https://natlife.org.in",      
-  "https://www.natlife.org.in",      
-  "http://localhost:8080",    
-  "http://localhost:5500",    
-  "http://127.0.0.1:5500",    
-]
-
+const MAX_BODY_BYTES = 20 * 1024 // 20 KB is plenty for a contact form
 
 function getCorsHeaders(origin: string) {
   const allowed = ALLOWED_ORIGINS.includes(origin)
   return {
-    "Access-Control-Allow-Origin": allowed ? origin : "",  // only allow listed origins
+    "Access-Control-Allow-Origin": allowed ? origin : "",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
   }
 }
 
 export async function POST(request: NextRequest) {
-     const origin = request.headers.get("origin") || ""
+  const origin = request.headers.get("origin") || ""
   const corsHeaders = getCorsHeaders(origin)
 
-  // check rate limit first before anything else
+  // 1. Origin must be one of our sites (also prevents new URL("") crash)
+  if (!ALLOWED_ORIGINS.includes(origin)) {
+    return NextResponse.json({ success: false, error: "Origin not allowed" }, { status: 403 })
+  }
+
+  // 2. Rate limit
   const rateLimitResponse = await checkRateLimit(request)
   if (rateLimitResponse) {
     return new NextResponse(rateLimitResponse.body, {
       status: 429,
-      headers: {
-        ...Object.fromEntries(rateLimitResponse.headers),
-        ...corsHeaders,   // always include CORS even on rate limit response
-      },
+      headers: { ...Object.fromEntries(rateLimitResponse.headers), ...corsHeaders },
     })
   }
+
   try {
-    const body = await request.json()
-
-    // Auto-detect site from origin
-    const site = new URL(origin).hostname  // "nahm-som.org"
-
-    if (!site) {
+    // 3. Body size + valid JSON
+    const text = await request.text()
+    if (text.length > MAX_BODY_BYTES) {
       return NextResponse.json(
-        { error: "Could not detect site" },
+        { success: false, error: "Request too large" },
+        { status: 413, headers: corsHeaders }
+      )
+    }
+
+    let body: unknown
+    try {
+      body = JSON.parse(text)
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON" },
         { status: 400, headers: corsHeaders }
       )
     }
 
+    const site = new URL(origin).hostname // e.g. "nahm-som.org"
+
+    // 4. Validate email, phone, name, message, lengths, HTML, etc.
+    const result = validateSubmission(body, site)
+
+    // Bot filled the hidden honeypot field: pretend success, store nothing
+    if (result.isBot) {
+      return NextResponse.json({ success: true }, { status: 201, headers: corsHeaders })
+    }
+
+    if (!result.ok) {
+      return NextResponse.json(
+        { success: false, error: "Validation failed", errors: result.errors },
+        { status: 400, headers: corsHeaders }
+      )
+    }
+
+    // 5. Save cleaned data
     const db = await getDatabase()
     const collection = db.collection<FormSubmission>("submissions")
 
     const submission: FormSubmission = {
       site,
-      data: body,
+      data: result.data,
       status: "new",
       createdAt: new Date(),
       updatedAt: new Date(),
     }
 
-    const result = await collection.insertOne(submission)
+    const inserted = await collection.insertOne(submission)
 
     return NextResponse.json(
-      { success: true, id: result.insertedId },
-      { status: 201, headers: corsHeaders }  // ← cors headers in every response
+      { success: true, id: inserted.insertedId },
+      { status: 201, headers: corsHeaders }
     )
   } catch (error) {
     console.error("Submission error:", error)
     return NextResponse.json(
-      { error: "Failed to save submission" },
+      { success: false, error: "Failed to save submission" },
       { status: 500, headers: corsHeaders }
     )
   }
@@ -93,24 +102,11 @@ export async function POST(request: NextRequest) {
 
 export async function OPTIONS(request: NextRequest) {
   const origin = request.headers.get("origin") || ""
-  
-  return new NextResponse(null, {   // ← use new NextResponse(null) not NextResponse.json({})
-    status: 204,                    // ← 204 No Content is correct for preflight
-    headers: {
-      "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : "",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-      "Access-Control-Max-Age": "86400",   // ← cache preflight for 24hrs
-    }
+  return new NextResponse(null, {
+    status: 204,
+    headers: { ...getCorsHeaders(origin), "Access-Control-Max-Age": "86400" },
   })
 }
 
-export async function GET() {
-  return Response.json({
-    adminEmail: process.env.ADMIN_EMAIL,
-    adminPassSet: !!process.env.ADMIN_PASSWORD,
-    secretSet: !!process.env.NEXTAUTH_SECRET,
-  })
-}
-
-GET()
+// NOTE: the old public GET() that returned ADMIN_EMAIL and the stray `GET()` call at the
+// bottom of the file were removed - they leaked config info to anyone who opened /api/submit.

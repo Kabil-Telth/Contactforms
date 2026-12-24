@@ -401,7 +401,7 @@ export function SubmissionsDashboard({
 
       {/* Status tabs */}
       <Tabs value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-5 h-auto [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
           {STATUS_TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value} className={tab.color || ""}>
               {tab.label} ({tab.value === "all" ? statusCounts.total : (statusCounts[tab.value] || 0)})
@@ -420,7 +420,7 @@ export function SubmissionsDashboard({
           <p className="text-muted-foreground mt-1 text-sm">No submissions match the current filters.</p>
         </div>
       ) : viewMode === "table" ? (
-        <div className="border rounded-lg overflow-hidden">
+        <div className="clay rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b">
@@ -472,7 +472,7 @@ export function SubmissionsDashboard({
           {paginated.map((sub) => {
             const canonical = normalizeSite(sub.site)
             return (
-              <div key={sub._id} className={`flex items-center gap-3 border rounded-lg px-4 py-3 hover:bg-muted/30 transition-colors cursor-pointer ${sub.status === "archived" ? "opacity-60" : ""}`} onClick={() => setModalSub(sub)}>
+              <div key={sub._id} className={`flex items-center gap-3 clay rounded-2xl px-4 py-3 hover:bg-muted/30 transition-colors cursor-pointer ${sub.status === "archived" ? "opacity-60" : ""}`} onClick={() => setModalSub(sub)}>
                 <Badge variant="outline" className={`shrink-0 ${siteColors[canonical] || ""}`}>{canonical}</Badge>
                 <span className="font-medium truncate flex-1">
                   {(sub.data.name || sub.data.from_name || sub.data.first_name || sub.data.subject || "Form Submission") as string}
